@@ -1,0 +1,9 @@
+# A2 运行装配配置：终端 launch 和 Web 后端都只传 robot_profile:=a2。
+# ICP、话题和初值策略仍由 localizer_a2.yaml 负责，导航控制仍由 topo_nav_a2.yaml 负责。
+robot_model: a2
+lio_config_file: fastlio_a2.yaml
+localizer_config_file: localizer_a2.yaml
+topo_nav_params_file: topo_nav_a2.yaml
+map_frame: map
+body_frame: body
+initial_pose_mode: preserve_live_z_roll_pitch

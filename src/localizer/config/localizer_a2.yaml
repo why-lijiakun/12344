@@ -1,0 +1,49 @@
+cloud_topic: /fastlio2/body_cloud  # ICP输入实时点云；必须是LIO去畸变后的算法点云，错了会无法重定位。
+odom_topic: /fastlio2/lio_odom     # LIO里程计输入；用于计算map->odom偏移，错了会TF连接失败或定位漂移。
+quality_topic: /localizer/quality  # 每次真实ICP完成发布一条定位质量；安全门依赖其可靠且新鲜。
+map_frame: map                     # 全局地图坐标系；必须和Nav2地图、PGO地图一致。
+local_frame: odom                  # map->odom的局部世界child；收到里程计后仍按odom.header.frame_id校准。
+update_hz: 1.0                     # ICP重定位/TF更新频率，单位Hz；A2实机降低连续修正频率，避免高频校正引起摆动。
+tracking_lost_after_failures: 30   # 测试阶段放宽：连续30次tracking失败才由producer发布LOST；consumer仍可更早进入保护停车。
+tracking_recover_after_successes: 1 # 测试阶段一次新鲜accepted可恢复producer HEALTHY，仍需上层Q/C/G/O/H恢复门。
+relocalize_min_ready_inputs: 10    # 重定位前要求至少10组连续有效cloud/odom，避免LIO姿态尚未稳定就开始长ICP。
+relocalize_input_stale_timeout_sec: 2.0 # 最新同步输入超过该时间则拒绝重定位请求。
+provisional_tracking_successes: 1 # 测试阶段首个候选成功后只需1次新输入tracking验证即可锁定。
+preserve_initial_pose_roll_pitch: true # RViz 2D Pose只取x/y/yaw并保留当前roll/pitch；G1头部雷达俯仰变化时更稳。
+require_initial_pose: true         # 是否必须先给RViz初始位姿才发布正式map->odom；G1非建图起点启动建议true。
+publish_unlocalized_preview_tf: false # 未定位成功前是否发布临时预览TF；true可先在map下看到实时点云，Nav2仍等ICP成功。
+
+auto_load_map: true                # 是否启动时自动加载3D全局地图；false需要服务或代码另行加载。
+map_path: "/home/chen/maps/map_20260605075028/pgo_global_map.pcd" # G1使用的3D PCD地图路径；路径错会导致无法重定位。
+
+rough_scan_resolution: 0.3        # 粗匹配实时点云降采样分辨率，单位m；越大更快但初配准精度下降。
+rough_map_resolution: 0.3         # 粗匹配地图降采样分辨率，单位m；越大更快但可能丢细结构。
+rough_max_iteration: 5             # 粗ICP最大迭代次数；越大更可能收敛但耗时更高。
+rough_score_thresh: 0.30          # chen室外实测粗ICP得分阈值；越小越严格，超过该值的候选不会进入后续精匹配。
+map_switch_rough_score_thresh: 0.35 # 仅跨图热切换重定位使用；只放宽粗匹配候选筛选，普通初始化、tracking和精匹配阈值不变。
+
+refine_scan_resolution: 0.2        # 精匹配实时点云降采样分辨率，单位m；越小更准但更慢。
+refine_map_resolution: 0.2         # 精匹配地图降采样分辨率，单位m；越小细节更多但内存/CPU更高。
+refine_max_iteration: 10           # 精ICP最大迭代次数；越大收敛更充分但延迟更高。
+refine_score_thresh: 0.15          # 试验阶段放宽：精ICP最终得分阈值；越小越严格，仍受最终修正量门限约束。
+map_switch_refine_score_thresh: 0.35 # 仅跨图热切换重定位使用；test初值，实机标定前不能作为production依据。
+
+debug_alignment: true              # 是否输出ICP初始化/连续匹配诊断；实机调试阶段打开，稳定后可关闭以减少日志。
+debug_log_candidates: true         # 是否逐个输出候选粗匹配结果；打开后一次重定位会输出较多日志。
+
+candidate_search_enabled: true     # 仅重定位初始化请求启用局部候选粗搜索；连续定位仍使用上一帧结果单候选跟踪。
+candidate_xy_radius: 0.4           # 初值周围XY搜索半径，单位m；越大越容易救回初值偏差，但误匹配风险和耗时增加。
+candidate_xy_step: 0.2             # XY候选步长，单位m；0.4/0.2会产生5x5个平移候选。
+candidate_yaw_radius_deg: 15.0     # 初值周围yaw搜索半径，单位deg；用于室外手点朝向略偏的场景。
+candidate_yaw_step_deg: 5.0        # yaw候选步长，单位deg；15/5会产生7个朝向候选。
+max_final_correction_xy: 2.0       # 试验阶段放宽：最终锁定相对用户初值允许的最大平面修正，单位m；大场景允许更大修正，误锁风险由遥控器兜底。
+max_final_correction_yaw_deg: 30.0 # 试验阶段放宽：最终锁定相对用户初值允许的最大yaw修正，单位deg。
+tracking_max_final_correction_xy: 1.0        # 试验阶段放宽：连续tracking允许的最大平面修正；避免一直保持旧map->odom导致修正后突然跳变。
+tracking_max_final_correction_yaw_deg: 20.0 # 试验阶段放宽：连续tracking允许的最大yaw修正。
+
+# 室外大地图滑动局部子图。正常 tracking 每5秒检查一次相对上次建图中心的累计平面位移；
+# 小于8米继续复用原子图，达到8米才重建。达到16米硬范围时不等待检查周期，立即重建；失败则质量门停车。
+submap_radius_m: 48.0              # 当前ICP局部目标半径；应覆盖传感器有效范围并为检查间隔留余量。
+submap_refresh_distance_m: 8.0     # 相对上一次成功创建的submap中心累计达到该距离才正常刷新。
+submap_hard_validity_distance_m: 16.0 # 旧submap超过该范围不再允许回退，必须立即成功重建。
+submap_refresh_check_period_sec: 5.0 # 正常tracking的距离检查周期；时间到只检查，不会单独触发重建。

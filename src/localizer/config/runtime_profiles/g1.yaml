@@ -1,0 +1,9 @@
+# G1 运行装配配置：终端 launch 和 Web 后端都只传 robot_profile:=g1。
+# ICP、话题和初值策略仍由 localizer_g1.yaml 负责，导航控制仍由 topo_nav_g1.yaml 负责。
+robot_model: g1
+lio_config_file: fastlio_g1.yaml
+localizer_config_file: localizer_g1.yaml
+topo_nav_params_file: topo_nav_g1.yaml
+map_frame: map
+body_frame: body
+initial_pose_mode: preserve_live_z_roll_pitch

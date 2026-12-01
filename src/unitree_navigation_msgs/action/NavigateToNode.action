@@ -1,0 +1,22 @@
+# /navigate_to_node 是项目自定义的 ROS 2 导航任务接口，支持发目标、取消任务、收进度和结果。
+# Web 后端把页面选中的节点名发给 topo_nav_node，后端再把 Feedback 和 Result 提供给页面。
+# A2 运动走速度话题：拓扑导航根据位姿计算 vx、vy 和转向角速度 wz，发布到 /cmd_vel_nav；
+# 安全监督器输出 /cmd_vel，速度桥将 vx、vy、wz 写入 /api/sport/request 的 Move 请求 x、y、z。
+
+# Goal（目标）：请求导航到一个拓扑节点。
+string target_node  # 如 p2；导航节点从 topology.json 查目标坐标和朝向
+bool loop           # 保留字段；当前 Web 循环任务由后端逐个发送目标
+
+---
+# Result（结果）：动作执行结束后返回的最终状态。
+bool success                # 任务执行是否成功
+string message              # 成功、失败或错误的说明信息
+string[] planned_nodes      # 完整规划出的节点序列（按访问顺序排列）
+
+---
+# Feedback（反馈）：动作执行期间周期性发布当前进度。
+string state                 # 导航执行状态，例如规划中、导航中、等待避障等（由导航节点具体约定）
+string current_node          # 执行中通常填当前路段起点
+string target_node           # 执行中通常填当前路段目标，可能是中间点
+float32 distance_remaining   # 执行中为距路段目标的平面距离（m）；planned 阶段填路径代价
+uint32 obstacle_wait_count   # 遇到障碍物并等待的次数/计数

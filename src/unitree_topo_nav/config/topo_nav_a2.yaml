@@ -1,0 +1,249 @@
+/**:
+  ros__parameters:
+    # 拓扑 JSON 文件路径；launch 会用 topology_file:=<map_dir>/topology.json 覆盖。
+    topology_file: ""
+
+    # supervisor 前置速度话题；Task 12 后由 nav_safety_supervisor 门控后发布最终 /cmd_vel。
+    cmd_vel_topic: "/cmd_vel_nav"
+
+    # Task 8 结构化安全状态/事件输出；供后续 Web 和独立 supervisor 订阅。
+    safety_status_topic: "/topo_nav/safety_status"
+    safety_event_topic: "/topo_nav/safety_event"
+    # Task 9A 当前 route/segment 上下文输出；供未来 local planner 消费，不改变本轮 fallback 控制。
+    route_context_topic: "/topo_nav/route_context"
+
+    # 机器人型号和运动模式；拓扑边跟踪保持 forward_only，末端点位精调可按 allow_reverse/allow_strafe 输出 x/y/wz。
+    robot_model: "a2"
+    drive_mode: "forward_only"
+
+    # 机器人基体坐标系和地图坐标系；localizer 主要发布 map -> odom，系统再结合
+    # FAST-LIO 的 odom -> body 得到 map -> body。
+    body_frame: "body"
+    map_frame: "map"
+
+    # FAST-LIO 局部 TF 根坐标系；odom -> body 用于判断 LIO2 局部里程计是否可信。
+    odom_frame: "odom"
+    # 单周期 odom -> body 位移或偏航超过任一值，认为 LIO/odom 异常并立即安全失败。
+    odom_body_translation_jump_m: 2.0
+    odom_body_yaw_jump_rad: 1.0
+    # 单周期 map -> body 位移或偏航超过任一值，且 odom 未异常时，认为 localizer/map->odom 全局定位跳变。
+    map_body_translation_jump_m: 8.0
+    map_body_yaw_jump_rad: 3.0
+    # 时间窗口检测用于发现相邻帧没超限但一段时间内累计运动不符合物理约束的慢漂/跳变。
+    tf_guard_window_sec: 0.5
+    # 0.5s 内 odom -> body 运动超过该值，认为 FAST-LIO/LIO odom 不可信。
+    odom_body_window_translation_m: 1.5
+    odom_body_window_yaw_rad: 1.0
+    # 0.5s 内 map -> body 运动超过该值但 odom 正常，认为全局定位或 map->odom 发生危险修正。
+    map_body_window_translation_m: 6.0
+    map_body_window_yaw_rad: 3.0
+    # 同一窗口内 map 与 odom 运动量差异过大，认为两条定位链路不一致。
+    map_odom_window_translation_mismatch: 6.0
+    map_odom_window_yaw_mismatch_rad: 3.0
+    # 测试阶段放宽。长采样间隔按soft gap停车并重建baseline，不把间隔内累计运动判成单样本jump。
+    tf_max_sample_gap_sec: 2.0
+    tf_max_odom_translation_rate_mps: 4.0
+    tf_max_odom_yaw_rate_radps: 4.0
+    tf_max_map_translation_rate_mps: 4.0
+    tf_max_map_yaw_rate_radps: 4.0
+
+    # --- Task 6 Q+C 统一停车 phase（bridge-off/test 初值）---
+    # map -> body 与 odom -> body 必须来自同一冻结 source stamp；查询失败、过期或回退均 fail-closed。
+    tf_lookup_timeout_sec: 3.0
+    tf_source_stale_timeout_sec: 5.0
+    # 允许 TF stamp 比当前 ROS/sim 时间轻微超前，避免时钟抖动导致偶发 fail-closed。
+    tf_source_future_tolerance_sec: 0.1
+    # PROTECTIVE_STOP 持续采集唯一 TF 样本；超时、样本过期或任一 hard 条件会锁定并 abort action。
+    stopped_tf_observe_window_sec: 2.0
+    stopped_tf_observe_timeout_sec: 10.0
+    stopped_tf_sample_stale_timeout_sec: 4.0
+    stopped_tf_healthy_hold_sec: 3.0
+    stopped_tf_minimum_fresh_samples: 4
+    # 停车观察窗口允许的可恢复抖动。
+    stopped_tf_max_odom_window_translation_m: 1.0
+    stopped_tf_max_odom_window_yaw_rad: 1.0
+    stopped_tf_max_map_window_translation_m: 1.0
+    stopped_tf_max_map_window_yaw_rad: 1.0
+    # 单样本/窗口达到这些 hard 阈值时进入 FAULT_LOCKED；不能走 Level 1 恢复。
+    stopped_tf_hard_odom_single_translation_m: 3.0
+    stopped_tf_hard_odom_single_yaw_rad: 1.5
+    stopped_tf_hard_map_single_translation_m: 3.0
+    stopped_tf_hard_map_single_yaw_rad: 1.5
+    stopped_tf_hard_odom_window_translation_m: 3.0
+    stopped_tf_hard_odom_window_yaw_rad: 2.0
+    stopped_tf_hard_map_window_translation_m: 3.0
+    stopped_tf_hard_map_window_yaw_rad: 2.0
+    # 停车后的 odom 净运动与累计运动上限。
+    stopped_tf_max_net_translation_m: 1.0
+    stopped_tf_max_net_yaw_rad: 1.2
+    stopped_tf_max_cumulative_path_m: 3.0
+    stopped_tf_max_cumulative_yaw_rad: 3.0
+    # 相对触发前可信 map/odom baseline 的 along/cross/yaw innovation。
+    stopped_tf_max_recovery_along_innovation_m: 2.0
+    stopped_tf_max_recovery_cross_innovation_m: 1.5
+    # 必须严格小于 hard_yaw_innovation_rad，否则 NavigationSession 配置校验失败。
+    stopped_tf_max_recovery_yaw_innovation_rad: 1.5
+    stopped_tf_hard_along_innovation_m: 4.0
+    stopped_tf_hard_cross_innovation_m: 4.0
+    stopped_tf_hard_yaw_innovation_rad: 2.0
+    # A2 停车观察只依据 odom -> body 判断是否还在移动；map/localizer 跳变保留事件统计，不直接锁死。
+    stopped_tf_use_map_body_evidence: false
+    # Level 1 只允许仍位于原 segment 或目标节点容忍圆内的 pose 恢复。
+    route_recovery_tolerance_m: 1.5
+    # RouteContext 走廊 test 初值；只用于发布上下文，不代表 production 已标定走廊。
+    route_context_corridor_half_width: 1.00
+    route_context_absolute_max_deviation: 2.00
+
+    # 控制循环频率，越高速度更新越细；过高会增加 CPU 和 TF 查询压力。
+    control_rate_hz: 20.0
+
+    # --- Task 4 localizer tracking quality 门（bridge-off/test 初值）---
+    # 只消费 MODE_TRACKING；回调只更新快照，控制循环按 steady clock freshness 决定是否允许非零速度。
+    localization_quality_topic: "/localizer/quality"
+    # 严格递增 sequence 超过 stale_suspect 未更新立即停车，超过 stale_hard 按 hard fail-closed。
+    localization_quality_stale_suspect_timeout_sec: 8.0
+    localization_quality_stale_hard_timeout_sec: 12.0
+    # 连续失败达到 suspect 阈值才停车，达到 hard 阈值或 producer 明确 LOST 时锁定。
+    localization_quality_suspect_consecutive_failures: 20
+    localization_quality_hard_consecutive_failures: 30
+    # 一条 accepted 可进入 RECOVERY_CHECK；仍需 C/G/O/H 全部通过才恢复同一 action/segment。
+    localization_quality_recovery_consecutive_successes: 1
+    # 必须与localizer producer状态机一致，否则合法的宽松SUSPECT序列会被误判为非法消息。
+    localization_quality_producer_lost_after_failures: 30
+    localization_quality_producer_recover_after_successes: 1
+
+    # 旧版到点参数保留用于兼容；新的执行逻辑优先使用下面的 precise/coarse 参数。
+    goal_xy_tolerance: 0.1
+    goal_yaw_tolerance: 0.1
+
+    # 沿拓扑边直线前进，进入目标点 10cm 后切换到点位精调和原地姿态调整。
+    line_follow_position_tolerance: 0.20
+
+    # 最终目标点优先追求精确到点；达到 5cm 和 0.4rad 精确 yaw 后立即成功。
+    precise_xy_tolerance: 0.03  #0.05
+    precise_yaw_tolerance: 0.2 #0.3
+    fine_adjust_timeout_sec: 20.0
+
+    # 中间拓扑点使用粗精度到达判断；超时时间由 coarse_adjust_timeout_sec 独立控制，与最终节点的两阶段精调参数解耦。
+    coarse_xy_tolerance: 0.10
+    coarse_yaw_tolerance: 0.30
+    coarse_adjust_timeout_sec: 15.0
+
+    # 最终目标精调两阶段：第一阶段只冲 precise 精度、超时 fine_adjust_timeout_sec；第二阶段重新计时冲 relaxed 精度、超时 final_adjust_timeout_sec。
+    final_relaxed_xy_tolerance: 0.10
+    final_relaxed_yaw_tolerance: 0.3
+    final_adjust_timeout_sec: 20.0
+
+    # 机器人接入最近拓扑边的最大三维距离；超过该距离直接拒绝导航。
+    max_start_edge_distance: 1.0
+
+    # Web/C++ 记录新拓扑点的最小间距；小于该距离会拒绝写入，避免点过密。
+    min_waypoint_distance: 1.0
+    # A2测试阶段保持宽松；仍要求Q fresh/healthy和基本map/odom一致性，避免累积漂移后继续打点。
+    waypoint_verification_enabled: true
+    waypoint_quality_stale_timeout_sec: 5.0
+    waypoint_max_map_odom_translation_mismatch_m: 3.0
+    waypoint_max_map_odom_yaw_mismatch_rad: 1.0
+
+    # 速度上限，单位分别是 m/s、m/s、rad/s；直线段跟踪只用 x/wz，末端精调可用 x/y/wz。
+    max_vx: 0.6
+    max_vy: 0.6
+    max_wz: 0.9
+
+    # 稳定行走后的最小输出；起步由 start_boost_vx 单独负责，不能再与 max_vx 设为同值。
+    min_vx: 0.15
+    min_vy: 0.15
+    min_wz: 0.15 # 仅到点位置/朝向精调使用；沿边航向纠偏不施加最小角速度。
+
+    # --- 线速度起步 boost ---
+    # 仅在从静止切换到前进时使用的起步脉冲。odom -> body 平面累计移动 5cm 后立即结束；
+    # 若 0.3 秒仍未达到该位移也结束，并交回正常比例速度，避免全程保持起步高速。
+    # start_boost_vx 会被 max_vx 限幅，建议不高于 max_vx。
+    start_boost_vx: 0.30
+    start_boost_timeout_sec: 0.3
+    start_boost_confirm_distance_m: 0.05
+
+    # --- 角速度起步 boost ---
+    # 从静止起转时使用的短时角速度；会被 max_wz 限幅，建议接近 max_wz 以提供足够起转力矩。
+    start_boost_wz: 0.4
+    # 起转 boost 最长持续时间；调大更有力但高角速度持续更久。
+    start_yaw_boost_timeout_sec: 0.3
+    # odom yaw 变化达到该值即提前结束 boost；默认 60 度约 1.047 rad。
+    start_yaw_boost_confirm_rad: 1.047
+
+    # 拓扑边跟踪仍以前进+转向为主；进入目标点精调后允许前后、左右和旋转同时修正。
+    allow_reverse: true
+    allow_strafe: true
+
+    # 直线段跟踪中 kp_y 把横向偏差转成航向修正；末端精调中 kp_x/kp_y 直接生成 body x/y 速度。
+    kp_x: 0.8
+    kp_y: 0.8
+    kp_yaw: 2.0
+
+    # 航向偏差超过该值时先原地旋转，不带线速度；横向偏差最多修正这么多航向角。
+    heading_align_tolerance: 0.8
+    max_line_heading_correction: 0.6
+
+    # 用于四向平移停障检测的点云话题；当前依赖 FAST-LIO2 body 坐标点云。
+    obstacle_cloud_topic: "/fastlio2/body_cloud"
+
+    # 前向平移 ROI，坐标在 body frame 下；x 为前方，y 为左右，z 为高度。
+    # chen 实测参数保持 x=[0.3, 0.3]。代码允许零厚度 ROI，但只会统计恰好落在 x=0.3 平面上的点；
+    # 普通浮点点云几乎不会命中，前向障碍检测实际上接近失效，production 前必须重新标定。
+    obstacle_min_x: 0.2
+    obstacle_max_x: 0.6
+    obstacle_min_y: -0.3
+    obstacle_max_y: 0.3
+    obstacle_min_z: -0.10
+    obstacle_max_z: 0.10
+
+    # 后退与左右平移 ROI。当前均为镜像 test 起点，必须在 bridge-off 数据回放和人工监护场地标定。
+    obstacle_rear_min_x: 0.01
+    obstacle_rear_max_x: 0.01
+    obstacle_rear_min_y: -0.01
+    obstacle_rear_max_y: 0.01
+    obstacle_left_min_x: -0.01
+    obstacle_left_max_x: 0.01
+    obstacle_left_min_y: 0.00
+    obstacle_left_max_y: 0.01
+    obstacle_right_min_x: -0.01
+    obstacle_right_max_x: 0.01
+    obstacle_right_min_y: -0.01
+    obstacle_right_max_y: 0.01
+
+    # header/source 与 callback steady freshness 任一超过该值都禁止非零平移。
+    obstacle_cloud_stale_timeout_sec: 1.5
+
+    # Task 7A/7B 仅允许 test profile；四向和旋转覆盖尚未实机验证。strict=true 时未验证方向/旋转 fail-closed。
+    obstacle_require_verified_coverage: false
+    obstacle_front_roi_verified: false
+    obstacle_rear_roi_verified: false
+    obstacle_left_roi_verified: false
+    obstacle_right_roi_verified: false
+    obstacle_rotation_roi_verified: false
+
+    # 机器人本体 footprint test 初值；宽度用于平移 ROI 扩展，长度/宽度/旋转中心用于旋转 swept ROI。
+    # G1 production 前必须按实测 footprint、雷达盲区和本体点过滤重新标定。
+    robot_body_length: 0.2
+    robot_body_width: 0.1
+    rotation_center_x: 0.0
+    rotation_center_y: 0.0
+    rotation_clearance_margin: 0.1
+
+    # 平移前/后 ROI 的侧向安全余量；实际检测宽度会至少覆盖 body_width/2 + margin。
+    obstacle_side_margin: 0.1
+
+    # 对应方向 ROI 内达到该点数即停车；<=0 视为无效配置并 fail-closed，不能关闭安全门。
+    obstacle_min_points: 10
+
+    # 检测到障碍后每轮等待时间；等待期间持续发布零速度。
+    obstacle_wait_sec: 5.0
+
+    # 连续等待超过该次数仍有障碍时，当前 action 返回失败。
+    obstacle_max_wait_count: 6
+
+    # 对外 action/service 名称；Web 后端按这些默认名称调用。
+    navigate_action_name: "/navigate_to_node"
+    set_topology_service: "/topo_nav/set_topology_file"
+    plan_path_service: "/topo_nav/plan_path"
+    record_waypoint_service: "/topo_nav/record_waypoint"

@@ -1,0 +1,14 @@
+uint8 FOLLOW_TOPO_EDGE=0
+uint8 LOCAL_AVOIDANCE_ACTIVE=1
+uint8 RETURNING_TO_TOPO_EDGE=2
+
+std_msgs/Header header
+uint64 route_id
+uint32 segment_index
+uint8 navigation_mode
+geometry_msgs/Pose2D segment_start
+geometry_msgs/Pose2D segment_target
+geometry_msgs/Pose2D local_goal
+float64 corridor_half_width
+float64 absolute_max_deviation
+bool final_segment

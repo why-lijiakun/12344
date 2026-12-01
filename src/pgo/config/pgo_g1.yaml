@@ -1,0 +1,48 @@
+# ================= 通讯与坐标系 =================
+cloud_topic: /fastlio2/body_cloud  # LIO去畸变后的机体系点云输入；错了会没有关键帧点云，回环和建图都停。
+odom_topic: /fastlio2/lio_odom     # LIO里程计输入；影响关键帧位姿和PGO约束，错了会无法累积轨迹。
+map_frame: map                     # PGO全局地图坐标系；影响全局点云、map->odom TF和Nav2地图坐标。
+local_frame: odom                  # LIO局部坐标系；用于连接PGO全局map和前端odom，通常与FAST-LIO world_frame一致。
+
+# ================= G1 人体/机器人本体滤除（按 body 坐标系判断）=================
+# body: x前、y左、z上。G1当前按用户指定范围滤除机器人本体和贴身动态点。
+body_filter_enabled: true          # 是否启用机器人本体/贴身人员滤除；关闭会保留机身点，可能把自己建进地图。
+body_filter_frame: body            # 滤除框参考坐标系；必须能由点云frame转换到该frame，错了会滤错区域。
+body_filter_min: [-1.20, -0.70, -1.30] # G1滤除框x/y/z下限；x覆盖-1.2到0m，y覆盖+-0.7m，z覆盖-1.3到0.6m。
+body_filter_max: [0.00, 0.70, 0.60]    # G1滤除框x/y/z上限；范围过大可能删掉身边真实环境。
+
+# ================= 关键帧提取 (给 PGO 减负的重点) =================
+key_pose_delta_deg: 10             # 关键帧角度阈值，单位度；越小关键帧更多、回环更密但计算/磁盘更大。
+key_pose_delta_trans: 0.5          # 关键帧位移阈值，单位m；越小地图更细但后端更重，越大可能漏掉拐角细节。
+
+# ================= 回环检测与修正 (抢救劈叉地图的核心) =================
+loop_detection_mode: 3            # 0关闭；1仅位置；2室内多楼层稳健回环；3原位置+Scan Context混合模式。
+scan_context_max_radius: 40.0      # 模式2 NDT-Map-Code与模式3 Scan Context共用的最大水平半径，单位m。
+scan_context_distance_threshold: 0.15 # Scan Context候选阈值；越小越严格，候选最终仍必须通过下面的ICP阈值。
+ndtmc_voxel_resolution: 1.0       # 模式2描述子NDT体素大小，单位m；不是配准分辨率。
+ndtmc_distance_threshold: 0.20    # 模式2候选描述子距离上限；越小越相似、越严格。
+ndt_resolutions: [2.0, 1.0, 0.5] # 模式2三级NDT分辨率，必须按从粗到细严格递减。
+ndt_fitness_threshold: 0.20       # 模式2最终细NDT fitness上限；越小越严格。
+loop_confirm_keyframes: 4          # 模式2同一历史区域且SE(3)修正连续一致的关键帧数。
+loop_search_radius: 2.0            # 回环候选搜索半径，单位m；越大更容易找回旧位置但误匹配候选更多。
+loop_time_tresh: 60.0              # 回环时间间隔阈值，单位s；越大越避免刚走过的地方重复触发，越小更敏感。
+loop_score_tresh: 0.25             # ICP回环得分阈值；越小越严格更安全，越大更容易接受回环但误闭环风险上升。
+loop_submap_half_range: 8          # 历史子图关键帧半径；越大匹配上下文更完整但ICP更慢。
+submap_resolution: 0.2             # 回环子图降采样分辨率，单位m；越小匹配更细但更慢，越大速度快但精度下降。
+min_loop_detect_duration: 10.0     # 回环检测最小触发间隔，单位s；越大CPU压力更低但修正更慢。
+
+# ================= 自动化存图管理 =================
+auto_save_on_exit: true            # 退出时是否自动保存地图；true更省操作，异常退出前也会尝试产出文件。
+save_dir: "/home/lsu/lsu_ws/map/zonghe1/" # 地图输出目录；影响PCD、patches、poses和PGM/YAML的保存位置。
+global_map_name: "pgo_global_map.pcd" # 全局PCD文件名；Nav2/localizer文档或脚本引用时要保持一致。
+save_patches: true                 # 是否保存关键帧patches和poses.txt；HBA离线优化需要这些文件。
+save_global_map: true              # 是否保存PGO拼接全局点云；关闭可省磁盘但后续localizer少一个直接输入。
+
+# 2D 栅格切片参数
+generate_pgm: true                 # 保存时是否生成Nav2 2D PGM/YAML；关闭只保存3D点云。
+pgm_use_body_height: true          # 生成PGM时是否按关键帧body.z过滤高度；true适合头部雷达坐标，false直接用map系z。
+map_resolution: 0.05               # PGM分辨率，单位m/格；越小越清楚但图更大，0.05适合室内导航。
+thre_z_min: -1.12                  # PGM高度下限，单位m；调高会去掉地面低噪声但可能漏低矮障碍。
+thre_z_max: -0.05                  # PGM高度上限，单位m；调高保留更高障碍，过高可能把头部附近噪声投成障碍。
+thre_radius: 0.12                  # PGM离群点滤波半径，单位m；越大更容易删孤点，但细腿/细墙可能被削弱。
+thres_point_count: 4               # 离群滤波最小邻居数；越大越干净但易删稀疏障碍，越小保留更多细结构。

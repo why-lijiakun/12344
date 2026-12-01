@@ -1,0 +1,6 @@
+string topology_path
+---
+bool success
+string message
+uint32 node_count
+uint32 edge_count

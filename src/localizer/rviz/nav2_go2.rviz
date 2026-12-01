@@ -1,0 +1,180 @@
+Panels:
+  - Class: rviz_common/Displays
+    Help Height: 78
+    Name: Displays
+    Property Tree Widget:
+      Expanded:
+        - /Global Options1
+        - /Map1
+        - /RealTimeCloud1
+        - /GlobalPCDMap1
+        - /Global_Plan1
+        - /Local_Plan1
+        - /Local_Costmap1
+        - /TF1
+      Splitter Ratio: 0.5
+    Tree Height: 557
+  - Class: rviz_common/Views
+    Expanded:
+      - /Current View1
+    Name: Views
+    Splitter Ratio: 0.5
+  - Class: nav2_rviz_plugins/Navigation 2
+    Name: Navigation 2
+Visualization Manager:
+  Class: ""
+  Displays:
+    # 1. 2D 栅格地图 (由 map_server 提供)
+    - Alpha: 0.7
+      Class: rviz_default_plugins/Map
+      Color Scheme: map
+      Enabled: true
+      Name: Map
+      Topic:
+        Depth: 5
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /map
+      Value: true
+
+    # 2. 实时雷达点云 (彩色强度显示)
+    - Alpha: 1.0
+      Autocompute Intensity Bounds: true
+      Class: rviz_default_plugins/PointCloud2
+      Color Transformer: Intensity
+      Enabled: true
+      Name: RealTimeCloud
+      Position Transformer: XYZ
+      Size (Pixels): 3
+      Style: Points
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /fastlio2/viz_body_cloud
+      Use rainbow: true
+      Value: true
+
+    # 3. 静态 PCD 全局地图 (高度着色 + 半透明优化)
+    - Alpha: 0.3                          # 【优化】降低透明度，防止遮挡
+      Autocompute Intensity Bounds: true
+      Class: rviz_default_plugins/PointCloud2
+      Color Transformer: AxisColor         # 【优化】开启高度着色
+      Axis: Z
+      Min Color: 0; 0; 255                 # 地面为蓝色
+      Max Color: 255; 0; 0                 # 天花板为红色
+      Min Value: -0.5                      # 着色起始高度
+      Max Value: 2.5                       # 着色结束高度
+      Enabled: true
+      Name: GlobalPCDMap
+      Position Transformer: XYZ
+      Size (Pixels): 1                     # 【优化】减小点径，防止糊成一团
+      Style: Points
+      Topic:
+        Depth: 1
+        Durability Policy: Transient Local 
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /localizer/global_pcd_map    # 【修正】带命名空间的话题
+      Value: true
+
+    # 4. 全局规划路径 (红线)
+    - Alpha: 1.0
+      Class: rviz_default_plugins/Path
+      Color: 255; 0; 0
+      Enabled: true
+      Line Style: Lines
+      Line Width: 0.05
+      Name: Global_Plan
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /plan
+      Value: true
+
+    # 5. 局部规划路径 (蓝线)
+    - Alpha: 1.0
+      Class: rviz_default_plugins/Path
+      Color: 0; 255; 255
+      Enabled: true
+      Line Style: Lines
+      Line Width: 0.1
+      Name: Local_Plan
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /local_plan
+      Value: true
+
+    # 6. TF 坐标树
+    - Class: rviz_default_plugins/TF
+      Enabled: true
+      Marker Scale: 0.5
+      Name: TF
+      Show Arrows: true
+      Show Axes: true
+      Show Names: true
+      Update Interval: 0
+      Value: true
+
+    # 7. 全局代价地图 (障碍物膨胀层)
+    - Alpha: 0.7
+      Class: rviz_default_plugins/Map
+      Color Scheme: costmap
+      Enabled: true
+      Name: Global_Costmap
+      Topic:
+        Value: /global_costmap/costmap
+      Value: true
+
+    - Alpha: 0.75
+      Class: rviz_default_plugins/Map
+      Color Scheme: costmap
+      Enabled: true
+      Name: Local_Costmap
+      Topic:
+        Value: /local_costmap/costmap
+      Value: true
+
+    # 8. Nav2 多点导航 waypoint 标记
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: Waypoints
+      Namespaces:
+        {}
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /waypoints
+      Value: true
+
+  Enabled: true
+  Global Options:
+    Background Color: 0; 0; 0             # 纯黑背景
+    Fixed Frame: map                     # 锁定全局坐标系
+    Frame Rate: 30
+  Name: root
+  Tools:
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/Select
+    - Class: rviz_default_plugins/SetInitialPose
+      Topic:
+        Value: /initialpose
+    - Class: nav2_rviz_plugins/GoalTool
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 30
+      Focal Point: {X: 0, Y: 0, Z: 0}
+      Name: Current View
+      Target Frame: <Fixed Frame>
+      Value: Orbit (rviz)

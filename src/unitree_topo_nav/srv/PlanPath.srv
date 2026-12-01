@@ -1,0 +1,7 @@
+string start_node
+string target_node
+---
+bool success
+string message
+string[] node_names
+float64 total_weight

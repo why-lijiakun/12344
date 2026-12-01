@@ -1,0 +1,54 @@
+# G1 统一导航 bringup profile。
+# 本 profile 只做启动装配和参数选择，不负责规划、控制或安全判定实现。
+
+# ---- 设备标识 ----
+# robot_profile 由 launch 入口（如 navigation_g1.launch.py）设定默认值，Web 后端按
+# /api/nav/start 的 profile 参数透传。这里必须与目录里的 launch wrapper 名字保持一致。
+# navigation.launch.py 会读取此字段并校验是否为已支持的型号（G1/Go2）。
+robot_profile: g1
+
+# ---- 默认启动模块 ----
+# 控制 navigation.launch.py 在启动时默认开启/关闭各子进程。
+# Web 后端可通过 launch argument 覆盖（如 start_bridge:=true）。
+default_start:
+  localizer: true           # 是否启动 localizer 重定位节点；external 模式下 Web 传 false
+  topo_nav: true            # 是否启动拓扑导航节点（unitree_topo_nav）
+  bridge: true              # 默认启动 unitree_cmd_vel_bridge；实机导航由 supervisor 门控后下发速度
+  safety_supervisor: true   # 默认启动独立 nav_safety_supervisor；bridge=true 时强制要求
+  local_planner: false      # 是否启动局部避障节点（未来 unitree_local_planner，当前未实现，设 true 会 fail-fast）
+
+# ---- localizer 配置 ----
+# 启动 localizer 时传给 localizer_launch.py 的参数。
+localizer:
+  launch_file: localizer_launch.py   # localizer 包的 launch 文件名
+  map_basename: pgo_global_map       # 地图文件前缀（不含 .pcd 后缀），对应 maps/<map>/pgo_global_map.pcd
+
+# ---- topo_nav 配置 ----
+# 启动 unitree_topo_nav 时传给 topo_nav_*.launch.py 的参数。
+topo_nav:
+  launch_file: topo_nav_g1.launch.py  # topo nav launch 文件名（在 unitree_topo_nav/launch/ 下）
+  params_file: topo_nav_g1.yaml       # topo nav 参数文件名（在 unitree_topo_nav/config/ 下）
+
+# ---- bridge 配置 ----
+# 启动 unitree_cmd_vel_bridge 时使用的 launch 文件。
+bridge:
+  launch_file: g1_cmd_vel_bridge.launch.py  # bridge launch 文件名（在 unitree_cmd_vel_bridge/launch/ 下）
+
+# ---- 安全配置 ----
+# safety.profile 控制启动期校验的严格程度：
+#   test:       不要求 thresholds_calibrated，用于当前实机联调和单测；默认 bridge 开启，但仍经过 supervisor。
+#   dry_run:    用于实机无运动演练；调用时必须显式传 start_bridge:=false。
+#   production: 要求 thresholds_calibrated=true 且所有 mode=enforce。标定完成、实机自主运动前必须设为此值。
+# thresholds_calibrated: true 表示各安全阈值（Q/C/O/H）已通过实机数据标定，不再是 test 初值。
+#   设为 false 时 production profile 会 fail-fast，防止未标定参数进入自主运动。
+safety:
+  profile: test                # 安全运行模式：test / dry_run / production
+  thresholds_calibrated: false # 所有安全阈值是否已实机标定
+  localization_quality:        # Q gate: localizer ICP 定位质量门
+    mode: enforce              # enforce=强制检查，monitor=只记录不干预（仅 test 可用）
+  pose_continuity:             # C gate: 位姿连续性/TF 跳变/停车漂移检测
+    mode: enforce              # enforce=强制检查，monitor=只记录不干预
+  obstacle:                    # O gate: 四向平移 ROI 和旋转 swept ROI 障碍物检测
+    mode: enforce              # enforce=强制检查，monitor=只记录不干预
+  system_health:               # H gate: 系统健康检查（如节点存活、话题心跳等，当前未完全实现）
+    mode: enforce              # enforce=强制检查，monitor=只记录不干预

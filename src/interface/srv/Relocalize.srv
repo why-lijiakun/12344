@@ -1,0 +1,12 @@
+string pcd_path
+float32 x
+float32 y
+float32 z
+bool use_z
+bool use_roll_pitch
+float32 yaw
+float32 pitch
+float32 roll
+---
+bool success
+string message

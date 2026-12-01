@@ -1,0 +1,22 @@
+/**:                                             # 通配任意节点名，方便a2启动文件设置unitree_a2_cmd_vel_bridge后仍能加载这些参数。
+  ros__parameters:                              # ROS2参数容器；下面所有键会加载到Unitree速度桥节点。
+    robot_model: "a2"                            # 机器人型号选择。a2使用Go2 sport Move格式(api_id=1008)，A2与Go2共用同一API。
+
+    cmd_vel_topic: "/cmd_vel"                    # 订阅导航速度输出的话题。改错会导致机器人收不到导航速度。
+    request_topic: "/api/sport/request"          # Unitree高层控制请求话题。A2高层速度接口通常走这个话题；只有官方环境或命名空间不同才需要改。
+    motion_enable_service_name: "/cmd_vel_bridge/set_motion_enabled"  # Web 停止/恢复速度输出使用的服务名。
+    start_motion_enabled: true                   # 启动时默认允许输出；最终速度仍必须先通过nav_safety_supervisor，前端可随时停止。
+
+    timer_period_sec: 0.05                       # 桥接节点重复下发当前速度的周期，0.05s=20Hz。减小会提高下发频率但增加DDS通信压力。
+    timeout_sec: 0.5                             # 超过该时间未收到新的/cmd_vel时触发零速度。减小更保守但短时掉包更容易停顿。
+
+    send_stop_on_timeout: true                   # 超时后是否强制把当前速度置零。实机导航建议true；false只适合调试消息链路。
+    timeout_stop_publish_count: 3                # 超时触发后零速度补发次数。发完后暂停下发，直到新的/cmd_vel到来再恢复。
+    send_stop_on_shutdown: true                  # 节点正常退出前是否补发零速度。建议true，降低退出时机器人保留上一次非零速度的风险。
+    stop_publish_count: 3                        # 退出时零速度补发次数。次数越多越稳妥但退出稍慢；0表示退出时不额外补发。
+
+    max_abs_vx: 0.0                              # 桥接层前后速度限幅(m/s)。0.0表示不限幅，完全使用导航控制限制。
+    max_abs_vy: 0.0                              # 桥接层横向速度限幅(m/s)。0.0表示不限幅；A2实机首测可先设小作为保护上限。
+    max_abs_vyaw: 0.0                            # 桥接层角速度限幅(rad/s)。0.0表示不限幅；设太小会转向慢，设太大可能影响定位和稳定性。
+
+    g1_velocity_duration_sec: 0.5                # 仅robot_model=g1时使用。A2会忽略该参数；保留它是为了不同型号yaml结构一致。

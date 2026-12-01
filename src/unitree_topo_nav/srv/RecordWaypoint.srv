@@ -1,0 +1,7 @@
+string node_name
+string connect_from
+bool create_edge
+---
+bool success
+string message
+string topology_path

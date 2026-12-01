@@ -1,0 +1,4 @@
+map_root: maps  # 默认地图根目录；相对路径按 unitree-b2-slam-web 项目根解析。
+map_basename: pgo_global_map  # 建图输出的 PCD/YAML/PGM 统一基础文件名。
+global_map_name: pgo_global_map.pcd  # 3D PCD 全局地图文件名，所有地图文件夹内保持一致。
+navigation_launch_file: navigation_a2.launch.py  # Web 启动导航时使用的 unitree_navigation_bringup profile launch 文件。

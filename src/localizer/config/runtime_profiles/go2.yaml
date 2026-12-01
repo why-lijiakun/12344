@@ -1,0 +1,9 @@
+# Go2 运行装配配置：终端 launch 可传 robot_profile:=go2。
+# Go2 FAST-LIO 配置里雷达坐标系与 body 重合，PGO 使用 Go2 本体滤除范围。
+robot_model: go2
+lio_config_file: fastlio_go2.yaml
+localizer_config_file: localizer_go2.yaml
+topo_nav_params_file: topo_nav_go2.yaml
+map_frame: map
+body_frame: body
+initial_pose_mode: preserve_live_z_roll_pitch

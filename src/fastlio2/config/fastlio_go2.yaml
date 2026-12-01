@@ -1,0 +1,55 @@
+imu_topic: /livox/imu              # IMU输入话题；必须和Livox驱动一致，错了会一直等不到IMU，LIO无法初始化。
+lidar_topic: /livox/lidar          # 雷达点云输入话题；必须和Livox驱动一致，错了会没有雷达帧。
+lidar_msg_type: livox_custom       # 雷达消息类型；MID360使用livox_ros_driver2/CustomMsg，改错会走错解析逻辑。
+lidar_model: mid360                # 雷达型号标记；主要用于日志和配置识别，便于区分不同雷达参数。
+
+lidar_frame: lidar                 # 雷达传感器坐标系；FAST-LIO内部点云按该frame理解，对外body_cloud发布前会转到body_frame。
+world_frame: odom                  # LIO局部世界坐标系；localizer/Nav2通过map->odom把局部轨迹接到全局地图。
+
+publish_stamp_as_ros_time: false   # 输出TF/里程计/点云是否使用ROS当前时间；false保留传感器时间更准确，true可临时规避电脑和雷达时钟不同步导致的TF过期。
+publish_lidar_to_body_tf: true     # 发布body->lidar静态TF；Go2当前使用单位外参，但仍保留独立传感器frame。
+body_frame: body                   # 机器人底盘坐标系；/fastlio2/body_cloud、lio_odom child和动态TF统一使用该frame。
+lidar_to_body_xyz: [0.0, 0.0, 0.0] # LiDAR点转换到body时使用的平移；Go2当前认为两者原点重合。
+lidar_to_body_rpy: [0.0, 0.0, 0.0] # LiDAR点转换到body时使用的旋转；Go2当前认为两者轴向一致。
+
+print_time_cost: false             # 是否打印每帧处理耗时；打开便于性能调试，但日志会明显增多。
+imu_acc_scale: 9.7913              # IMU加速度缩放；Go2实测输入为归一化1g，乘本地重力值9.7913m/s^2，必须与IESKF重力模长一致。
+imu_gyro_scale: 1.0                # IMU角速度缩放；若驱动输出rad/s用1，若输出deg/s需约0.01745，错误会导致转弯姿态漂移。
+imu_queue_depth: 300               # IMU订阅队列深度；越大越抗短时阻塞但延迟/内存更高，太小可能丢IMU导致同步失败。
+lidar_queue_depth: 5               # 雷达订阅队列深度；越大越抗突发但更容易积压旧帧，实机低延迟通常保持较小。
+
+# RViz显示负载控制；算法消费者仍应优先使用 /fastlio2/body_cloud。
+visual_publish_period: 0.4         # 可视化点云发布周期，单位s；越小刷新越快但CPU/带宽更高，0.2约等于5Hz。
+visual_cloud_resolution: 0.5       # 可视化点云体素分辨率，单位m；越大点更稀显示更轻，越小细节更多但RViz更卡。
+publish_body_cloud: true           # 是否发布机体系去畸变点云；PGO/localizer/Nav2依赖它，关闭会让后端和代价地图没有输入。
+publish_world_cloud: true         # 是否发布世界系点云；打开便于调试建图轨迹，但数据量大、可能拖慢系统。
+publish_viz_body_cloud: true       # 是否发布降采样机体系显示点云；RViz实时云使用，关闭只影响显示不影响算法点云。
+publish_viz_world_cloud: true      # 是否发布降采样世界系显示点云；打开便于看局部地图效果，增加少量带宽。
+path_publish_period: 0.4           # LIO路径发布周期，单位s；越小路径刷新更快但消息更多。
+path_max_size: 5000                # Path保留的最大位姿数；越大RViz轨迹更完整但消息越来越大。
+
+lidar_filter_num: 5                # 原始点按序抽样步长；越大点越少处理更快，但细节和匹配约束减少。
+lidar_min_range: 0.3               # 最近有效距离，单位m；调大可过滤机身近点，过大会漏近处障碍和结构。
+lidar_max_range: 40.0              # 最远有效距离，单位m；调大可用远处结构但噪声/计算量增加。
+scan_resolution: 0.2               # 当前帧点云降采样分辨率，单位m；越小匹配更细但计算更重。
+map_resolution: 0.3                # ikd-Tree局部地图分辨率，单位m；越小地图更细，越大更轻但匹配精度下降。
+
+cube_len: 120                      # 局部地图立方体边长，单位m；越大保留环境越多但内存更高。
+det_range: 40                      # 有效匹配范围，单位m；越大可使用远点但更慢，越小约束减少。
+move_thresh: 1.5                   # 局部地图移动更新阈值，单位m；越小更新频繁，越大边界处可能点不足。
+
+na: 0.01                           # 加速度白噪声；越大表示越不信加速度，过大削弱IMU预测。
+ng: 0.01                           # 陀螺白噪声；越大表示越不信角速度，过大影响快速转向预测。
+nba: 0.0001                        # 加速度零偏随机游走；越大允许零偏更快变化，过大可能不稳定。
+nbg: 0.0001                        # 陀螺零偏随机游走；越大允许陀螺偏置更快变化，过小会适应慢。
+imu_init_num: 50                   # 初始化使用的IMU帧数；越大重力/零偏更稳但启动等待更久。
+
+near_search_num: 5                 # 平面拟合近邻点数；越大平面更稳但更慢，越小对噪声更敏感。
+ieskf_max_iter: 5                  # 每帧迭代卡尔曼次数；越大收敛更充分但延迟更高。
+gravity_align: true                # 是否用IMU重力对齐世界Z轴；关闭后地图可能整体倾斜。
+esti_il: false                     # 是否在线估计雷达到IMU外参；外参不准时可尝试，但未收敛时可能增加漂移。
+
+r_il: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0] # 雷达到IMU旋转外参矩阵；方向错会导致转弯时点云扭曲、地图漂移。
+t_il: [-0.011, -0.02329, 0.04412] # 雷达到IMU平移外参，单位m；误差大会影响快速运动去畸变和近距离结构匹配。
+
+lidar_cov_inv: 900.0               # 雷达测量逆协方差；越大越信点云匹配，过大可能把错误匹配强行拉进滤波。

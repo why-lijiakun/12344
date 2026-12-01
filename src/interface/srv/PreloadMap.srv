@@ -1,0 +1,5 @@
+string pcd_path
+---
+bool success
+string message
+uint32 cached_map_count

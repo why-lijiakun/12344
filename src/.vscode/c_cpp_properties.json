@@ -1,0 +1,28 @@
+{
+  "configurations": [
+    {
+      "browse": {
+        "databaseFilename": "${default}",
+        "limitSymbolsToIncludedHeaders": false
+      },
+      "includePath": [
+        "/home/ljk/workspace/install/unitree_navigation_msgs/include/**",
+        "/home/ljk/workspace/install/unitree_api/include/**",
+        "/home/ljk/workspace/install/interface/include/**",
+        "/opt/ros/humble/include/**",
+        "/home/ljk/workspace/src/fastlio2/include/**",
+        "/home/ljk/workspace/src/localizer/include/**",
+        "/home/ljk/workspace/src/unitree_cmd_vel_bridge/include/**",
+        "/home/ljk/workspace/src/unitree_nav_safety/include/**",
+        "/home/ljk/workspace/src/unitree_topo_nav/include/**",
+        "/usr/include/**"
+      ],
+      "name": "ROS",
+      "intelliSenseMode": "gcc-x64",
+      "compilerPath": "/usr/bin/gcc",
+      "cStandard": "gnu11",
+      "cppStandard": "c++14"
+    }
+  ],
+  "version": 4
+}

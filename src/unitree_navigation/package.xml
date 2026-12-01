@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>unitree_navigation</name>
+  <version>0.1.0</version>
+  <description>Metapackage for the Unitree navigation stack.</description>
+  <maintainer email="lsu@todo.todo">lsu</maintainer>
+  <license>MIT</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <exec_depend>unitree_navigation_bringup</exec_depend>
+  <exec_depend>unitree_navigation_msgs</exec_depend>
+  <exec_depend>unitree_nav_safety</exec_depend>
+  <exec_depend>unitree_topo_nav</exec_depend>
+  <exec_depend>unitree_cmd_vel_bridge</exec_depend>
+
+  <test_depend>python3</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
