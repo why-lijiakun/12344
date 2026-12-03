@@ -18,14 +18,14 @@ key_pose_delta_trans: 0.5          # 关键帧位移阈值，单位m；越小地
 # ================= 回环检测与修正 (大尺度校园优先，无缝兼容室内多楼层楼梯) =================
 loop_detection_mode: 3            # 0关闭；1仅位置；2室内多楼层NDTMC；3路径门控柱面位置+子图ScanContext混合模式(大尺度校园推荐)。
 scan_context_max_radius: 40.0      # 模式2 NDT-Map-Code与模式3 Scan Context共用的最大水平半径，单位m。
-scan_context_distance_threshold: 0.22 # Scan Context候选阈值；配合4帧局部子图与粗NDT/精GICP验证，提升大尺度校园召回。
+scan_context_distance_threshold: 0.18 # Scan Context候选阈值；配合4帧局部子图与粗NDT/精GICP验证，兼顾召回与林荫道抗混淆。
 scan_context_submap_keyframes: 4   # 模式3局部里程计累积关键帧数，消除单帧稀疏与起终点不对称。
 ndtmc_voxel_resolution: 1.0       # 模式2描述子NDT体素大小，单位m；不是配准分辨率。
 ndtmc_distance_threshold: 0.20    # 模式2候选描述子距离上限；越小越相似、越严格。
 ndt_resolutions: [2.0, 1.0, 0.5] # 模式2三级NDT分辨率，必须按从粗到细严格递减。
 ndt_fitness_threshold: 0.20       # 模式2最终细NDT fitness上限；越小越严格。
 loop_confirm_keyframes: 4          # 模式2同一历史区域且SE(3)修正连续一致的关键帧数。
-loop_search_radius: 8.0            # 水平回环候选搜索半径(m)；大尺度校园设8m，纯室内可收紧至2.5m。
+loop_search_radius: 15.0           # 水平回环候选搜索半径(m)；5km大尺度校园设15m，纯室内可收紧至2.5m。
 cylindrical_position_search: true  # 启用路径长度门控柱面搜索：长距离容忍Z漂移，短距离楼梯自动拦截跨层伪回环。
 loop_z_base: 1.2                   # 基础高程容差(m)；多楼层楼梯环境可收紧至0.6m。
 loop_z_drift_rate: 0.015           # 随行驶里程动态放宽的Z容差斜率(m/m)；600m放宽至10.2m，25m爬楼仅1.57m拦截3.5m层高。
@@ -35,7 +35,17 @@ loop_time_tresh: 20.0              # 回环时间间隔阈值，单位s；越大
 loop_score_tresh: 0.20             # 1.5m内点均方误差阈值；越小越严格更安全。
 loop_submap_half_range: 8          # 历史子图关键帧半径；越大匹配上下文更完整但配准稍慢。
 submap_resolution: 0.2             # 回环子图64位哈希降采样分辨率，单位m。
-min_loop_detect_duration: 10.0     # 回环检测最小触发间隔，单位s；越大CPU压力更低但修正更慢。
+min_loop_detect_duration: 2.0      # 回环检测最小触发间隔(s)；未命中时快速巡检路口。
+min_loop_accept_distance: 4.5      # 命中回环后至少行走4.5m再触发下一次回环，兼顾路口密度与实时提速。
+min_loop_accept_duration: 4.0      # 命中回环后至少间隔4s再触发下一次回环，降低冗余全图优化耗时。
+
+# 局部地面法向竖直约束（扳平长距离锅底弯折，自动跳过楼梯与陡坡）
+ground_normal_enable: true         # 启用局部地面RANSAC法向对齐世界+Z，从根源消除长距离Pitch/Roll弯折下沉。
+ground_normal_sigma_rad: 0.018     # 单关键帧地面法向标准差(rad，约1.03°)，配合Huber核进一步拉直远端微倾。
+ground_z_prior_enable: false       # 可选Cauchy鲁棒地面高程先验（纯平校园可开启，含真实楼梯建议先仅用法向约束）。
+ground_z_prior_sigma_m: 0.30       # 鲁棒地面高程先验标准差(m)。
+ground_z_prior_cauchy_k: 0.50      # Cauchy核尺度(m)，大于该高差的楼梯台阶自动退让不被压扁。
+ground_constraint_every_n: 2       # 每隔2个关键帧提取一次地面约束，兼顾精度与低算力开销。
 
 # GTSAM相邻关键帧里程计物理标准差（释放原本被1e-6焊死的Z轴自由度）
 odom_rot_rp_sigma: 0.005           # 相邻关键帧横滚/俯仰标准差(rad)。

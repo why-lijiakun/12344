@@ -1,5 +1,6 @@
 #pragma once
 #include "commons.h"
+#include "ground_constraint.h"
 #include "loop_region_confirmation.h"
 #include "loop_closure_policy.h"
 #include "multi_resolution_ndt.h"
@@ -77,6 +78,16 @@ struct Config
     int scan_context_submap_keyframes = 0;
     bool loop_coarse_to_fine_ndt_icp = false;
     bool loop_enable_trial_check = false;
+    double min_loop_accept_distance = 0.0;
+    double min_loop_accept_duration = 0.0;
+
+    // 地面法向竖直约束（扳平锅底弯曲且保留楼梯）与可选鲁棒地面高程先验
+    bool ground_normal_enable = false;
+    double ground_normal_sigma_rad = 0.025;
+    bool ground_z_prior_enable = false;
+    double ground_z_prior_sigma_m = 0.30;
+    double ground_z_prior_cauchy_k = 0.50;
+    int ground_constraint_every_n = 2;
 };
 
 /// @brief 一次回环搜索的返回值。读 accepted 判断是否接受，读候选数、配准和确认字段定位在哪一步停止（第4章、第7章）。
@@ -214,8 +225,8 @@ public:
 
     bool hasLoop(){return m_cache_pairs.size() > 0;}
 
-    /// @brief 按配置选择回环搜索分支并返回报告。A2 的模式 2 进入 searchForModeTwoLoopPairs；接受的配对留给 smoothAndUpdate（第6、7章）。
-    LoopDetectionReport searchForLoopPairs();
+    /// @brief 按配置选择回环搜索分支并返回报告。bypass_cooldown=true 仅用于收尾尾帧强制闭环。
+    LoopDetectionReport searchForLoopPairs(bool bypass_cooldown = false);
 
     /// @brief 把待提交的回环约束及本轮图数据交给 iSAM2，写回各关键帧全局位姿并计算 map 到 odom 的修正。at<gtsam::Pose3>(i) 按类型取结果（第14章模板）。
     void smoothAndUpdate();
@@ -226,6 +237,8 @@ public:
 
     M3D offsetR() { return m_r_offset; }
     V3D offsetT() { return m_t_offset; }
+    size_t groundNormalFactorsAdded() const { return m_ground_normal_factors_added; }
+    size_t groundZFactorsAdded() const { return m_ground_z_factors_added; }
 
 private:
     struct TrialOptimizationResult
@@ -261,12 +274,16 @@ private:
     gtsam::NonlinearFactorGraph m_graph;
     pcl::IterativeClosestPoint<PointType, PointType> m_icp;
     pcl::GeneralizedIterativeClosestPoint<PointType, PointType> m_gicp;
-    MultiResolutionNdt m_coarse_ndt;
     ScanContext m_scan_context;
     NdtMapCodeDescriptor m_ndtmc_descriptor;
     MultiResolutionNdt m_multi_resolution_ndt;
     LoopRegionConfirmation m_loop_confirmation;
+    MultiResolutionNdt m_coarse_ndt;
     bool m_has_mode_two_cooldown_region = false;
     size_t m_mode_two_cooldown_target = 0;
     double m_mode_two_cooldown_time = 0.0;
+    bool m_has_reference_ground_z = false;
+    double m_reference_ground_z = 0.0;
+    size_t m_ground_normal_factors_added = 0;
+    size_t m_ground_z_factors_added = 0;
 };

@@ -79,8 +79,8 @@ bool IMUProcessor::initialize(SyncPackage &package)
     }
 
     // 物理先验协方差初始化（区分静止通过与动态兜底）
-    const double attitude_var = stationary_ok ? 0.001 : 0.01;
-    const double gravity_var = m_config.online_gravity_estimate ? (stationary_ok ? 0.0001 : 0.0025) : 1e-12;
+    const double attitude_var = stationary_ok ? 0.0004 : 0.01;
+    const double gravity_var = m_config.online_gravity_estimate ? (stationary_ok ? 0.000025 : 0.001) : 1e-12;
     m_kf->P().setIdentity();
     m_kf->P().block<3, 3>(0, 0) = M3D::Identity() * attitude_var;   // 初始姿态 r_wi
     m_kf->P().block<3, 3>(3, 3) = M3D::Identity() * 0.0001;         // 初始位置 t_wi
@@ -88,7 +88,7 @@ bool IMUProcessor::initialize(SyncPackage &package)
     m_kf->P().block<3, 3>(9, 9) = M3D::Identity() * 0.00001;        // 外参平移 t_il
     m_kf->P().block<3, 3>(12, 12) = M3D::Identity() * (stationary_ok ? 0.001 : 0.25); // 初始速度 v
     m_kf->P().block<3, 3>(15, 15) = M3D::Identity() * 0.0001;       // 陀螺仪 Bias bg
-    m_kf->P().block<3, 3>(18, 18) = M3D::Identity() * 0.001;        // 加速度计 Bias ba
+    m_kf->P().block<3, 3>(18, 18) = M3D::Identity() * 0.0001;       // 加速度计 Bias ba
     m_kf->P().block<2, 2>(21, 21) = Eigen::Matrix2d::Identity() * gravity_var; // S2 重力方向
 
     m_last_imu = m_imu_cache.back();

@@ -466,6 +466,22 @@ public:
             config, "loop_coarse_to_fine_ndt_icp", m_pgo_config.loop_coarse_to_fine_ndt_icp);
         m_pgo_config.loop_enable_trial_check = yamlValue<bool>(
             config, "loop_enable_trial_check", m_pgo_config.loop_enable_trial_check);
+        m_pgo_config.min_loop_accept_distance = yamlValue<double>(
+            config, "min_loop_accept_distance", m_pgo_config.min_loop_accept_distance);
+        m_pgo_config.min_loop_accept_duration = yamlValue<double>(
+            config, "min_loop_accept_duration", m_pgo_config.min_loop_accept_duration);
+        m_pgo_config.ground_normal_enable = yamlValue<bool>(
+            config, "ground_normal_enable", m_pgo_config.ground_normal_enable);
+        m_pgo_config.ground_normal_sigma_rad = yamlValue<double>(
+            config, "ground_normal_sigma_rad", m_pgo_config.ground_normal_sigma_rad);
+        m_pgo_config.ground_z_prior_enable = yamlValue<bool>(
+            config, "ground_z_prior_enable", m_pgo_config.ground_z_prior_enable);
+        m_pgo_config.ground_z_prior_sigma_m = yamlValue<double>(
+            config, "ground_z_prior_sigma_m", m_pgo_config.ground_z_prior_sigma_m);
+        m_pgo_config.ground_z_prior_cauchy_k = yamlValue<double>(
+            config, "ground_z_prior_cauchy_k", m_pgo_config.ground_z_prior_cauchy_k);
+        m_pgo_config.ground_constraint_every_n = yamlValue<int>(
+            config, "ground_constraint_every_n", m_pgo_config.ground_constraint_every_n);
         if (usesModeTwoRobustLoopPipeline(m_pgo_config.loop_detection_mode))
         {
             m_pgo_config.loop_confirm_keyframes = yamlValue<int>(
@@ -1156,8 +1172,16 @@ public:
             }
             if (has_tail && m_pgo->addTailKeyPoseIfNeeded(tail_frame, 0.05, 2.0))
             {
-                m_pgo->searchForLoopPairs();
+                m_pgo->searchForLoopPairs(true);
                 m_pgo->smoothAndUpdate();
+            }
+            else if (!m_pgo->keyPoses().empty())
+            {
+                const LoopDetectionReport tail_rep = m_pgo->searchForLoopPairs(true);
+                if (tail_rep.accepted)
+                {
+                    m_pgo->smoothAndUpdate();
+                }
             }
         }
 
@@ -1182,6 +1206,12 @@ public:
         }
 
         CloudType::Ptr ret(new CloudType);
+        const bool use_incremental_voxel = do_save_global && m_node_config.global_map_voxel_size > 0.0;
+        VoxelGrid64Accumulator voxel_acc(
+            m_node_config.global_map_voxel_size,
+            use_incremental_voxel ? std::min<size_t>(m_pgo->keyPoses().size() * 600U, 8000000U) : 0U);
+        size_t total_input_pts = 0;
+
         for (size_t i = 0; i < m_pgo->keyPoses().size(); i++)
         {
             CloudType::Ptr body_cloud = m_pgo->keyPoses()[i].body_cloud;
@@ -1195,21 +1225,32 @@ public:
                          << q.w() << " " << q.x() << " " << q.y() << " " << q.z() << std::endl;
             }
             if (do_save_global) {
-                CloudType::Ptr world_cloud(new CloudType);
-                pcl::transformPointCloud(*body_cloud, *world_cloud, m_pgo->keyPoses()[i].t_global, Eigen::Quaterniond(m_pgo->keyPoses()[i].r_global));
-                *ret += *world_cloud;
+                total_input_pts += body_cloud->points.size();
+                if (use_incremental_voxel) {
+                    voxel_acc.addTransformedCloud(*body_cloud, m_pgo->keyPoses()[i].r_global, m_pgo->keyPoses()[i].t_global);
+                } else {
+                    CloudType::Ptr world_cloud(new CloudType);
+                    pcl::transformPointCloud(*body_cloud, *world_cloud, m_pgo->keyPoses()[i].t_global, Eigen::Quaterniond(m_pgo->keyPoses()[i].r_global));
+                    *ret += *world_cloud;
+                }
+                if ((i + 1) % 1000 == 0 || (i + 1) == m_pgo->keyPoses().size()) {
+                    RCLCPP_INFO(this->get_logger(),
+                                "Global map fusion progress: %zu/%zu keyframes (voxels=%zu)",
+                                i + 1, m_pgo->keyPoses().size(),
+                                use_incremental_voxel ? voxel_acc.voxelCount() : ret->points.size());
+                }
             }
         }
         if (do_save_patches) txt_file.close();
 
+        if (use_incremental_voxel) {
+            ret = voxel_acc.extractCloud();
+            RCLCPP_INFO(this->get_logger(),
+                        "Global 3D map fused incrementally with 64-bit spatial hash (%.2fm): %zu -> %zu points",
+                        m_node_config.global_map_voxel_size, total_input_pts, ret->points.size());
+        }
+
         if (do_save_global && !ret->points.empty()) {
-            if (m_node_config.global_map_voxel_size > 0.0) {
-                const size_t raw_pts = ret->points.size();
-                ret = voxelDownsample64(ret, m_node_config.global_map_voxel_size);
-                RCLCPP_INFO(this->get_logger(),
-                            "Global 3D map fused with 64-bit spatial hash (%.2fm): %zu -> %zu points",
-                            m_node_config.global_map_voxel_size, raw_pts, ret->points.size());
-            }
             pcl::io::savePCDFileBinary(map_path.string(), *ret);
             RCLCPP_INFO(this->get_logger(), "Global 3D map saved to: %s", map_path.string().c_str());
 

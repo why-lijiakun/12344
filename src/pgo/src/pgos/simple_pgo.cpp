@@ -125,10 +125,10 @@ SimplePGO::SimplePGO(const Config &config)
     m_icp.setEuclideanFitnessEpsilon(1e-6);
     m_icp.setRANSACIterations(0);
 
-    m_gicp.setMaximumIterations(45);
-    m_gicp.setMaxCorrespondenceDistance(2.5);
-    m_gicp.setTransformationEpsilon(1e-6);
-    m_gicp.setEuclideanFitnessEpsilon(1e-6);
+    m_gicp.setMaximumIterations(25);
+    m_gicp.setMaxCorrespondenceDistance(2.0);
+    m_gicp.setTransformationEpsilon(1e-5);
+    m_gicp.setEuclideanFitnessEpsilon(1e-5);
 }
 
 gtsam::SharedNoiseModel SimplePGO::makeOdomBetweenNoise(double step_distance) const
@@ -210,6 +210,52 @@ bool SimplePGO::insertKeyPoseInternal(const CloudWithPose &cloud_with_pose)
     item.r_global = init_r;
     item.t_global = init_t;
     m_key_poses.push_back(item);
+
+    // 局部地面法向竖直约束 + 可选鲁棒地面高程先验（扳直长距离锅底弯折，同时自动跳过楼梯/陡坡）
+    if ((m_config.ground_normal_enable || m_config.ground_z_prior_enable) &&
+        (idx % static_cast<size_t>(std::max(1, m_config.ground_constraint_every_n)) == 0))
+    {
+        GroundConstraintConfig gcfg;
+        gcfg.enable_ground_normal = m_config.ground_normal_enable;
+        gcfg.enable_ground_z_prior = m_config.ground_z_prior_enable;
+        gcfg.normal_sigma_rad = std::max(0.005, m_config.ground_normal_sigma_rad);
+        gcfg.z_prior_sigma_m = std::max(0.05, m_config.ground_z_prior_sigma_m);
+        gcfg.z_prior_cauchy_k = std::max(0.10, m_config.ground_z_prior_cauchy_k);
+
+        const GroundPlaneObservation gobs =
+            extractLocalGroundPlane(item.body_cloud, item.r_local, gcfg);
+        if (gobs.valid)
+        {
+            if (m_config.ground_normal_enable)
+            {
+                auto base_noise = gtsam::noiseModel::Isotropic::Sigma(2, gcfg.normal_sigma_rad);
+                auto robust_noise = gtsam::noiseModel::Robust::Create(
+                    gtsam::noiseModel::mEstimator::Huber::Create(gcfg.normal_huber_k),
+                    base_noise);
+                m_graph.add(GroundNormalFactor(idx, gobs.normal_body, robust_noise));
+                ++m_ground_normal_factors_added;
+            }
+            if (m_config.ground_z_prior_enable)
+            {
+                const V3D ground_pt_body = -gobs.d_body * gobs.normal_body;
+                if (!m_has_reference_ground_z)
+                {
+                    m_reference_ground_z = (item.r_global * ground_pt_body + item.t_global).z();
+                    m_has_reference_ground_z = true;
+                }
+                else
+                {
+                    auto z_base = gtsam::noiseModel::Isotropic::Sigma(1, gcfg.z_prior_sigma_m);
+                    auto z_robust = gtsam::noiseModel::Robust::Create(
+                        gtsam::noiseModel::mEstimator::Cauchy::Create(gcfg.z_prior_cauchy_k),
+                        z_base);
+                    m_graph.add(GroundElevationFactor(idx, ground_pt_body, m_reference_ground_z, z_robust));
+                    ++m_ground_z_factors_added;
+                }
+            }
+        }
+    }
+
     if (usesScanContextLoopCandidates(m_config.loop_detection_mode))
     {
         CloudType::Ptr sc_cloud = m_key_poses.back().body_cloud;
@@ -262,7 +308,7 @@ CloudType::Ptr SimplePGO::getSubMap(int idx, int half_range, double resolution)
     return ret;
 }
 
-LoopDetectionReport SimplePGO::searchForLoopPairs()
+LoopDetectionReport SimplePGO::searchForLoopPairs(bool bypass_cooldown)
 {
     if (usesModeTwoRobustLoopPipeline(m_config.loop_detection_mode))
         return searchForModeTwoLoopPairs();
@@ -272,18 +318,18 @@ LoopDetectionReport SimplePGO::searchForLoopPairs()
         return report;
     const size_t cur_idx = m_key_poses.size() - 1;
     report.current_id = cur_idx;
-    if (m_config.min_loop_detect_duration > 0.0)
+    if (!bypass_cooldown && m_history_pairs.size() > 0)
     {
-        if (m_history_pairs.size() > 0)
+        const KeyPoseWithCloud &last_accept = m_key_poses[m_history_pairs.back().second];
+        const double elapsed = m_key_poses.back().time - last_accept.time;
+        const double min_dur = std::max(m_config.min_loop_detect_duration, m_config.min_loop_accept_duration);
+        const double travel = m_key_poses.back().cumulative_distance - last_accept.cumulative_distance;
+        report.cooldown_elapsed = elapsed;
+        if ((min_dur > 0.0 && elapsed < min_dur) ||
+            (m_config.min_loop_accept_distance > 0.0 && travel < m_config.min_loop_accept_distance))
         {
-            double current_time = m_key_poses.back().time;
-            double last_time = m_key_poses[m_history_pairs.back().second].time;
-            report.cooldown_elapsed = current_time - last_time;
-            if (report.cooldown_elapsed < m_config.min_loop_detect_duration)
-            {
-                report.cooldown_skipped = true;
-                return report;
-            }
+            report.cooldown_skipped = true;
+            return report;
         }
     }
 
@@ -292,10 +338,18 @@ LoopDetectionReport SimplePGO::searchForLoopPairs()
         std::max(0, m_config.loop_submap_half_range));
     report.searched = true;
 
+    const double min_loop_travel = m_config.cylindrical_position_search
+                                       ? std::max(25.0, 2.2 * m_config.loop_search_radius)
+                                       : 0.0;
     std::vector<size_t> eligible_ids;
     eligible_ids.reserve(cur_idx);
     for (size_t i = 0; i < cur_idx; ++i)
     {
+        if (m_config.cylindrical_position_search &&
+            (last_item.cumulative_distance - m_key_poses[i].cumulative_distance) < min_loop_travel)
+        {
+            continue;
+        }
         if (isTemporallySeparated(last_item.time, m_key_poses[i].time,
                                   m_config.loop_time_tresh) &&
             isKeyframeSeparated(cur_idx, i, minimum_id_gap))
@@ -338,7 +392,7 @@ LoopDetectionReport SimplePGO::searchForLoopPairs()
                 if (near_existing)
                     continue;
                 position_candidates.push_back(cand.second);
-                if (position_candidates.size() >= 6U)
+                if (position_candidates.size() >= 3U)
                     break;
             }
         }
@@ -391,7 +445,9 @@ LoopDetectionReport SimplePGO::searchForLoopPairs()
     std::vector<ScanContextMatch> scan_context_candidates;
     if (usesScanContextLoopCandidates(m_config.loop_detection_mode))
     {
-        constexpr size_t kMaxScanContextCandidates = 5;
+        constexpr size_t kDefaultMaxScanContextCandidates = 5;
+        const size_t max_sc_candidates =
+            m_config.loop_coarse_to_fine_ndt_icp ? 2U : kDefaultMaxScanContextCandidates;
         constexpr size_t kExhaustiveSearchInterval = 25;
         const bool exhaustive_search =
             cur_idx > 0 && cur_idx % kExhaustiveSearchInterval == 0;
@@ -401,7 +457,7 @@ LoopDetectionReport SimplePGO::searchForLoopPairs()
             last_item.scan_context_descriptor,
             eligible_ids,
             static_cast<float>(m_config.scan_context_distance_threshold),
-            kMaxScanContextCandidates,
+            max_sc_candidates,
             &report.best_scan_context_distance,
             &best_match,
             exhaustive_search,
@@ -426,8 +482,11 @@ LoopDetectionReport SimplePGO::searchForLoopPairs()
     if (candidates.empty())
         return report;
 
+    const double single_src_res = m_config.loop_coarse_to_fine_ndt_icp
+                                      ? std::max(0.28, m_config.submap_resolution)
+                                      : m_config.submap_resolution;
     CloudType::Ptr source_cloud = getSubMap(
-        static_cast<int>(cur_idx), 0, m_config.submap_resolution);
+        static_cast<int>(cur_idx), 0, single_src_res);
     constexpr int kSourceTrailingKeyframes = 4;
     CloudType::Ptr aggregate_source_cloud;
     struct AcceptedAttempt
@@ -457,10 +516,13 @@ LoopDetectionReport SimplePGO::searchForLoopPairs()
         diagnostics.scan_context_distance = scan_context_distance;
         diagnostics.yaw_hint_rad = yaw_hint_rad;
 
+        const double target_res = m_config.loop_coarse_to_fine_ndt_icp
+                                      ? std::max(0.25, m_config.submap_resolution)
+                                      : m_config.submap_resolution;
         CloudType::Ptr target_cloud = getSubMap(
             static_cast<int>(loop_idx),
             m_config.loop_submap_half_range,
-            m_config.submap_resolution);
+            target_res);
         CloudType::Ptr align_cloud(new CloudType);
 
         M4F selected_transform = M4F::Identity();
@@ -471,7 +533,7 @@ LoopDetectionReport SimplePGO::searchForLoopPairs()
                 aggregate_source_cloud = getSubMap(
                     static_cast<int>(cur_idx),
                     kSourceTrailingKeyframes,
-                    m_config.submap_resolution);
+                    std::max(0.28, m_config.submap_resolution));
             }
             CloudType::Ptr use_src =
                 (aggregate_source_cloud && aggregate_source_cloud->size() > source_cloud->size())
@@ -492,15 +554,46 @@ LoopDetectionReport SimplePGO::searchForLoopPairs()
                                          m_key_poses[loop_idx].t_global)
                                    : M4F::Identity());
 
+            CloudType::Ptr coarse_src = voxelDownsample64(use_src, 0.45);
+            CloudType::Ptr coarse_tgt = voxelDownsample64(target_cloud, 0.35);
             const MultiResolutionNdt::Result coarse_res =
-                m_coarse_ndt.align(use_src, target_cloud, guess);
+                m_coarse_ndt.align(coarse_src, coarse_tgt, guess);
             report.icp_alignments += coarse_res.level_scores.size();
+            bool coarse_gate_ok = false;
             if (coarse_res.converged && coarse_res.final_transform.allFinite())
             {
                 guess = coarse_res.final_transform;
+                // 4ms 快速粗重叠门控：剔除林荫直道等 Scan Context 视觉相似但几何不重合的候选，避免昂贵 GICP 协方差构建
+                CloudType::Ptr coarse_src_aligned(new CloudType);
+                pcl::transformPointCloud(*coarse_src, *coarse_src_aligned, guess);
+                if (!coarse_src_aligned->empty() && !coarse_tgt->empty())
+                {
+                    pcl::KdTreeFLANN<PointType> c_tree;
+                    c_tree.setInputCloud(coarse_tgt);
+                    std::vector<int> idx1(1);
+                    std::vector<float> sq1(1);
+                    size_t hit = 0;
+                    for (const auto &pt : coarse_src_aligned->points)
+                    {
+                        if (c_tree.nearestKSearch(pt, 1, idx1, sq1) > 0 && sq1[0] <= 1.44f)
+                            ++hit;
+                    }
+                    const double coarse_overlap =
+                        static_cast<double>(hit) / static_cast<double>(coarse_src_aligned->size());
+                    coarse_gate_ok = (coarse_overlap >= 0.30);
+                }
             }
 
             bool reg_converged = false;
+            if (!coarse_gate_ok)
+            {
+                diagnostics.converged = false;
+                diagnostics.single_converged = false;
+                diagnostics.passed = false;
+                ++report.icp_attempts;
+                report.attempts.push_back(diagnostics);
+                return false;
+            }
             if (use_src->size() >= 40U && target_cloud->size() >= 40U)
             {
                 m_gicp.setInputTarget(target_cloud);
@@ -1363,7 +1456,7 @@ SimplePGO::evaluateModeTwoTrialOptimization(const LoopPair &candidate) const
         add_loop(candidate);
 
         gtsam::LevenbergMarquardtParams params;
-        params.setMaxIterations(30);
+        params.setMaxIterations(15);
         params.setVerbosityLM("SILENT");
         const gtsam::Values optimized =
             gtsam::LevenbergMarquardtOptimizer(graph, initial, params).optimize();

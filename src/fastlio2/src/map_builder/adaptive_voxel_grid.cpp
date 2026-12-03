@@ -59,7 +59,7 @@ void AdaptiveVoxelGrid::filter(const CloudType &input, const V3D &up_in_lidar, C
     point_keys_.assign(n, 0ULL);
 
     const M3D basis = makeGravityAlignedBasis(up_in_lidar);
-    const double s = std::clamp(scale_, 0.6, 2.0);
+    const double s = std::clamp(scale_, 0.5, 4.5);
     const double near_r_sq = config_.near_range * config_.near_range;
     const double far_r_sq = config_.far_range * config_.far_range;
     constexpr double kUnderfootRsq = 3.5 * 3.5;
@@ -199,8 +199,8 @@ void AdaptiveVoxelGrid::filter(const CloudType &input, const V3D &up_in_lidar, C
     {
         const double ratio = static_cast<double>(output.points.size()) /
                              static_cast<double>(config_.target_points);
-        const double factor = std::clamp(std::pow(ratio, 0.25), 0.85, 1.18);
-        scale_ = std::clamp(scale_ * factor, 0.6, 2.0);
+        const double factor = std::clamp(std::pow(ratio, 0.35), 0.80, 1.25);
+        scale_ = std::clamp(scale_ * factor, 0.5, 4.5);
     }
 }
 

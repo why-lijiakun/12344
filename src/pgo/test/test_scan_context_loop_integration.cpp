@@ -528,3 +528,107 @@ TEST(ScanContextLoopIntegration, PathGatedCylindricalLoopFlattensLargeCampusZDri
     EXPECT_NEAR(raw_dz, -2.0, 1e-6);
     EXPECT_LT(std::abs(opt_dz), 0.05);
 }
+
+TEST(ScanContextLoopIntegrationTest, GroundNormalFactorJacobianAndBowlFlatteningPreservesStairs)
+{
+    // 1. 解析雅可比与数值有限差分核验（< 1e-6）
+    const gtsam::Pose3 pose(
+        gtsam::Rot3::Ypr(0.35, -0.18, 0.12),
+        gtsam::Point3(12.3, -4.5, -2.1));
+    const V3D n_b = V3D(0.15, -0.08, 0.985).normalized();
+    const V3D p_g = -0.68 * n_b;
+    auto m2 = gtsam::noiseModel::Isotropic::Sigma(2, 0.025);
+    auto m1 = gtsam::noiseModel::Isotropic::Sigma(1, 0.30);
+    GroundNormalFactor nf(0, n_b, m2);
+    GroundElevationFactor zf(0, p_g, -0.68, m1);
+
+    gtsam::Matrix H_nf, H_zf;
+    const gtsam::Vector e_nf = nf.evaluateError(pose, H_nf);
+    const gtsam::Vector e_zf = zf.evaluateError(pose, H_zf);
+    const double eps = 1e-6;
+    for (int col = 0; col < 6; ++col)
+    {
+        gtsam::Vector6 d = gtsam::Vector6::Zero();
+        d(col) = eps;
+        const gtsam::Pose3 p_plus = pose.retract(d);
+        const gtsam::Pose3 p_minus = pose.retract(-d);
+        const gtsam::Vector num_nf = (nf.evaluateError(p_plus) - nf.evaluateError(p_minus)) / (2.0 * eps);
+        const gtsam::Vector num_zf = (zf.evaluateError(p_plus) - zf.evaluateError(p_minus)) / (2.0 * eps);
+        EXPECT_LT((H_nf.col(col) - num_nf).norm(), 1e-6) << "GroundNormalFactor col=" << col;
+        EXPECT_LT((H_zf.col(col) - num_zf).norm(), 1e-6) << "GroundElevationFactor col=" << col;
+    }
+    (void)e_nf;
+    (void)e_zf;
+
+    // 2. 楼梯点云（25°斜坡 + 台阶粗糙度）应被 extractLocalGroundPlane 自动拒绝
+    GroundConstraintConfig gcfg;
+    CloudType::Ptr stair_cloud(new CloudType);
+    for (int ix = 20; ix <= 80; ++ix)
+    {
+        for (int iy = -20; iy <= 20; iy += 4)
+        {
+            PointType pt;
+            pt.x = static_cast<float>(ix * 0.1);
+            pt.y = static_cast<float>(iy * 0.1);
+            // 25° 楼梯 + 15cm 阶梯起伏
+            pt.z = -0.7f + 0.45f * (pt.x - 2.0f) + 0.12f * std::sin(pt.x * 8.0f);
+            pt.intensity = 10.0f;
+            stair_cloud->points.push_back(pt);
+        }
+    }
+    const GroundPlaneObservation stair_obs =
+        extractLocalGroundPlane(stair_cloud, M3D::Identity(), gcfg);
+    EXPECT_FALSE(stair_obs.valid);
+
+    // 3. 200m 无回环弯锅底轨迹（Pitch 持续漂移弯下去 ~7m）：启用 GroundNormalFactor 后自动扳直
+    Config cfg;
+    cfg.loop_detection_mode = 0; // 无任何回环，纯靠地面法向约束
+    cfg.key_pose_delta_trans = 0.4;
+    cfg.ground_normal_enable = true;
+    cfg.ground_normal_sigma_rad = 0.015;
+    cfg.ground_constraint_every_n = 1;
+    cfg.odom_rot_rp_sigma = 0.005;
+    cfg.odom_trans_z_sigma = 0.05;
+    SimplePGO pgo(cfg);
+
+    CloudType::Ptr flat_ground(new CloudType);
+    for (int ix = 20; ix <= 100; ix += 4)
+    {
+        for (int iy = -40; iy <= 40; iy += 4)
+        {
+            PointType pt;
+            pt.x = static_cast<float>(ix * 0.1);
+            pt.y = static_cast<float>(iy * 0.1);
+            pt.z = -0.68f;
+            pt.intensity = 10.0f;
+            flat_ground->points.push_back(pt);
+        }
+    }
+
+    Eigen::Matrix3d r_cur = Eigen::Matrix3d::Identity();
+    Eigen::Vector3d t_cur = Eigen::Vector3d::Zero();
+    const double step_pitch = 0.0005; // 每米约弯 0.029°，200m 累计弯 5.7° 并下沉 ~10m
+    for (int i = 0; i <= 200; ++i)
+    {
+        if (i > 0)
+        {
+            const Eigen::AngleAxisd dp(step_pitch, Eigen::Vector3d::UnitY());
+            r_cur = r_cur * dp.toRotationMatrix();
+            t_cur += r_cur * Eigen::Vector3d(1.0, 0.0, 0.0);
+        }
+        CloudWithPose kf;
+        kf.cloud_frame = "body";
+        kf.cloud = flat_ground; // 机体系下始终观测水平路面 (0,0,1)
+        kf.pose.r = r_cur;
+        kf.pose.t = t_cur;
+        kf.pose.setTime(i, 0);
+        ASSERT_TRUE(pgo.addKeyPose(kf));
+        pgo.smoothAndUpdate();
+    }
+
+    EXPECT_GT(pgo.groundNormalFactorsAdded(), 150U);
+    const double raw_end_z = pgo.keyPoses().back().t_local.z();
+    const double opt_end_z = pgo.keyPoses().back().t_global.z();
+    EXPECT_LT(raw_end_z, -8.0);          // 原始弯锅底掉下去超过 8m
+    EXPECT_LT(std::abs(opt_end_z), 0.8); // 纯靠地面法向约束自动扳直回 ~0m
+}
